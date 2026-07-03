@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Assignment Checker & Compliance Evaluator</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <!-- Ambient background glow elements -->
+    <div class="bg-glow bg-glow-1"></div>
+    <div class="bg-glow bg-glow-2"></div>
+    <div class="bg-glow bg-glow-3"></div>
+
+    <div class="app-container">
+        <!-- HEADER -->
+        <header class="app-header">
+            <div class="logo-area">
+                <div class="logo-icon">
+                    <i class="fa-solid fa-graduation-cap"></i>
+                </div>
+                <div>
+                    <h1>Gradely AI</h1>
+                    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                        <p class="subtitle">Assignment Compliance & Grading Hub</p>
+                        <span class="privacy-badge" title="No database storage. Files deleted instantly after grading. API requests not used for model training."><i class="fa-solid fa-shield-halved"></i> Privacy Secured</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="header-actions">
+                <div class="api-key-container">
+                    <label for="api-key-input"><i class="fa-solid fa-key"></i> Gemini API Key</label>
+                    <div class="api-key-input-wrapper">
+                        <input type="password" id="api-key-input" placeholder="Paste your Gemini API Key here...">
+                        <button id="toggle-api-key-btn" title="Toggle visibility">
+                            <i class="fa-solid fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- MAIN CONTAINER -->
+        <main class="main-content">
+            <!-- STAGE 1: REQUIREMENTS FILE UPLOAD -->
+            <section id="stage-upload-requirements" class="glass-card active-stage">
+                <div class="card-header-icon">
+                    <i class="fa-solid fa-file-invoice"></i>
+                </div>
+                <h2>Step 1: Upload Requirements Document</h2>
+                <p class="section-desc">Upload your syllabus, rubric, or assignment guidelines file (.pdf, .docx, .xlsx, .pptx). Gradely AI will analyze and extract the checklist items.</p>
+                
+                <div class="drop-zone" id="req-drop-zone">
+                    <i class="fa-solid fa-cloud-arrow-up upload-icon"></i>
+                    <p class="drop-zone-text">Drag & drop your file here or <span class="browse-link">browse files</span></p>
+                    <p class="drop-zone-formats">Supports PDF, Word, PowerPoint, Excel, TXT</p>
+                    <input type="file" id="req-file-input" accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.txt,.md" style="display: none;">
+                </div>
+
+                <div class="file-details-card" id="req-file-details" style="display: none;">
+                    <div class="file-info">
+                        <i class="fa-solid fa-file-lines file-icon"></i>
+                        <div>
+                            <p class="file-name" id="req-file-name">filename.pdf</p>
+                            <p class="file-size" id="req-file-size">1.2 MB</p>
+                        </div>
+                    </div>
+                    <button class="remove-file-btn" id="remove-req-file-btn">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </div>
+
+                <button class="primary-btn" id="generate-checklist-btn" disabled>
+                    <span>Extract Assignment Requirements</span>
+                    <i class="fa-solid fa-sparkles"></i>
+                </button>
+            </section>
+
+            <!-- STAGE 2: REQUIREMENTS CHECKLIST EDITING -->
+            <section id="stage-checklist" class="glass-card" style="display: none;">
+                <div class="stage-header">
+                    <div>
+                        <h2>Step 2: Verify & Edit Requirements Checklist</h2>
+                        <p class="section-desc">Gradely AI extracted these requirements. Review them, adjust marks, add new items, or delete unnecessary ones before uploading the assignment.</p>
+                    </div>
+                    <button class="secondary-btn" id="add-req-btn">
+                        <i class="fa-solid fa-plus"></i> Add Item
+                    </button>
+                </div>
+
+                <div class="checklist-table-wrapper">
+                    <table class="checklist-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 15%; text-align: left;">Category</th>
+                                <th style="width: 55%; text-align: left;">Requirement & Description</th>
+                                <th style="width: 15%; text-align: right;">Max Marks</th>
+                                <th style="width: 15%; text-align: center;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="checklist-items-container">
+                            <!-- Dynamic rows will go here -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="total-marks-badge">
+                    <span>Total Checklist Weight: </span>
+                    <strong id="checklist-total-marks">100</strong> Marks
+                </div>
+
+                <div class="stage-actions">
+                    <button class="text-btn" id="back-to-upload-req-btn">
+                        <i class="fa-solid fa-arrow-left"></i> Change Requirement Document
+                    </button>
+                    <button class="primary-btn" id="proceed-to-assignment-btn">
+                        <span>Proceed to Assignment Upload</span>
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+            </section>
+
+            <!-- STAGE 3: ASSIGNMENT UPLOAD -->
+            <section id="stage-upload-assignment" class="glass-card" style="display: none;">
+                <div class="card-header-icon">
+                    <i class="fa-solid fa-file-circle-check"></i>
+                </div>
+                <h2>Step 3: Upload Student Assignment</h2>
+                <p class="section-desc">Now, upload the completed assignment file (.pdf, .docx, .xlsx, .pptx) to grade it against the requirements checklist.</p>
+                
+                <div class="drop-zone" id="assignment-drop-zone">
+                    <i class="fa-solid fa-cloud-arrow-up upload-icon"></i>
+                    <p class="drop-zone-text">Drag & drop assignment file here or <span class="browse-link">browse files</span></p>
+                    <p class="drop-zone-formats">Supports PDF, Word, PowerPoint, Excel, TXT</p>
+                    <input type="file" id="assignment-file-input" accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.txt,.md" style="display: none;">
+                </div>
+
+                <div class="file-details-card" id="assignment-file-details" style="display: none;">
+                    <div class="file-info">
+                        <i class="fa-solid fa-file-signature file-icon"></i>
+                        <div>
+                            <p class="file-name" id="assignment-file-name">assignment.docx</p>
+                            <p class="file-size" id="assignment-file-size">450 KB</p>
+                        </div>
+                    </div>
+                    <button class="remove-file-btn" id="remove-assignment-file-btn">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </div>
+
+                <div class="stage-actions">
+                    <button class="text-btn" id="back-to-checklist-btn">
+                        <i class="fa-solid fa-arrow-left"></i> Edit Checklist
+                    </button>
+                    <button class="primary-btn" id="grade-assignment-btn" disabled>
+                        <span>Analyze & Grade Assignment</span>
+                        <i class="fa-solid fa-chart-line"></i>
+                    </button>
+                </div>
+            </section>
+
+            <!-- STAGE 4: EVALUATION DASHBOARD -->
+            <section id="stage-dashboard" class="glass-card" style="display: none;">
+                <!-- Dashboard Header Stats -->
+                <div class="dashboard-header">
+                    <div class="score-card">
+                        <div class="circular-progress-container">
+                            <svg class="progress-ring" width="160" height="160">
+                                <circle class="progress-ring-bg" stroke="rgba(255,255,255,0.05)" stroke-width="12" fill="transparent" r="70" cx="80" cy="80"/>
+                                <circle class="progress-ring-bar" id="score-ring" stroke="url(#scoreGrad)" stroke-width="12" fill="transparent" r="70" cx="80" cy="80" stroke-dasharray="439.82" stroke-dashoffset="439.82" stroke-linecap="round"/>
+                                <defs>
+                                    <linearGradient id="scoreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                        <stop offset="0%" stop-color="#818cf8" />
+                                        <stop offset="100%" stop-color="#c084fc" />
+                                    </linearGradient>
+                                </defs>
+                            </svg>
+                            <div class="score-display">
+                                <span class="score-number" id="dashboard-score">0</span>
+                                <span class="score-total" id="dashboard-total-possible">/100</span>
+                            </div>
+                        </div>
+                        <div class="grade-badge-display">
+                            <span class="label">Grade</span>
+                            <span class="value" id="dashboard-grade">A</span>
+                        </div>
+                    </div>
+
+                    <div class="stats-overview-grid">
+                        <div class="stat-box">
+                            <span class="stat-icon fulfilled"><i class="fa-solid fa-circle-check"></i></span>
+                            <div class="stat-data">
+                                <span class="number" id="count-fulfilled">0</span>
+                                <span class="label">Fulfilled</span>
+                            </div>
+                        </div>
+                        <div class="stat-box">
+                            <span class="stat-icon partial"><i class="fa-solid fa-circle-half-stroke"></i></span>
+                            <div class="stat-data">
+                                <span class="number" id="count-partial">0</span>
+                                <span class="label">Partial</span>
+                            </div>
+                        </div>
+                        <div class="stat-box">
+                            <span class="stat-icon missing"><i class="fa-solid fa-circle-xmark"></i></span>
+                            <div class="stat-data">
+                                <span class="number" id="count-missing">0</span>
+                                <span class="label">Missing</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Feedback & Recommendations -->
+                <div class="feedback-summary-section">
+                    <div class="summary-card">
+                        <h3><i class="fa-solid fa-comment-dots text-primary"></i> Evaluator Feedback</h3>
+                        <p id="dashboard-overall-feedback">Loading overall feedback...</p>
+                    </div>
+                    <div class="summary-card">
+                        <h3><i class="fa-solid fa-lightbulb text-warning"></i> Key Recommendations</h3>
+                        <ul id="dashboard-suggestions" class="suggestions-list">
+                            <!-- Dynamic recommendations list -->
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Detailed Checklist Compliance -->
+                <div class="compliance-details-section">
+                    <div class="compliance-header">
+                        <h3>Requirements Compliance Details</h3>
+                        <div class="filter-tabs">
+                            <button class="tab-btn active" data-filter="all">All (<span id="btn-count-all">0</span>)</button>
+                            <button class="tab-btn" data-filter="fulfilled">Fulfilled (<span id="btn-count-fulfilled">0</span>)</button>
+                            <button class="tab-btn" data-filter="partially_fulfilled">Partial (<span id="btn-count-partial">0</span>)</button>
+                            <button class="tab-btn" data-filter="missing">Missing (<span id="btn-count-missing">0</span>)</button>
+                        </div>
+                    </div>
+
+                    <div class="compliance-list" id="compliance-cards-container">
+                        <!-- Dynamic requirement evaluation cards -->
+                    </div>
+                </div>
+
+                <!-- Stage actions -->
+                <div class="dashboard-actions">
+                    <button class="secondary-btn" id="restart-btn">
+                        <i class="fa-solid fa-arrow-rotate-left"></i> Grade Another File
+                    </button>
+                    <button class="primary-btn" id="export-report-btn">
+                        <span>Print & Export PDF Report</span>
+                        <i class="fa-solid fa-file-pdf"></i>
+                    </button>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- MODAL FOR ADDING/EDITING CHECKLIST ITEMS -->
+    <div class="modal-overlay" id="req-modal" style="display: none;">
+        <div class="modal-card glass-card">
+            <div class="modal-header">
+                <h3 id="modal-title">Add Checklist Requirement</h3>
+                <button class="close-modal-btn" id="close-modal-btn">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="edit-item-id">
+                
+                <div class="form-group">
+                    <label for="modal-req-title">Requirement Title</label>
+                    <input type="text" id="modal-req-title" placeholder="e.g., References Section, Introduction Paragraph">
+                </div>
+                
+                <div class="form-group">
+                    <label for="modal-req-desc">Detailed Description</label>
+                    <textarea id="modal-req-desc" rows="3" placeholder="Provide instructions on what details this requirement is checking..."></textarea>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="modal-req-category">Category</label>
+                        <select id="modal-req-category">
+                            <option value="Content">Content</option>
+                            <option value="Formatting">Formatting</option>
+                            <option value="Structure">Structure</option>
+                            <option value="Technical">Technical</option>
+                            <option value="References">References</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="modal-req-marks">Max Marks</label>
+                        <input type="number" id="modal-req-marks" min="1" max="100" value="10">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="secondary-btn" id="cancel-modal-btn">Cancel</button>
+                <button class="primary-btn" id="save-req-btn">Save Requirement</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- FULLSCREEN AI LOADING SCREEN -->
+    <div class="loader-overlay" id="loader-overlay" style="display: none;">
+        <div class="loader-content">
+            <div class="loader-spinner-wrapper">
+                <div class="loader-spinner"></div>
+                <i class="fa-solid fa-sparkles loader-glow-icon"></i>
+            </div>
+            <h3 id="loader-title">Analyzing Guidelines</h3>
+            <p id="loader-message">Please wait, Gradely AI is scanning and compiling your requirements checklist...</p>
+            <div class="loader-progress-bar">
+                <div class="loader-progress-inner" id="loader-progress"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Application Javascript -->
+    <script src="/static/app.js"></script>
+</body>
+</html>

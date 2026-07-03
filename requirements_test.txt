@@ -1,0 +1,4 @@
+Syllabus & Grading Criteria:
+Requirement 1: Introduction Section. Max marks: 20. Student must provide a brief introduction.
+Requirement 2: Data Analysis. Max marks: 50. Must include a clear data analysis section with charts.
+Requirement 3: Conclusion. Max marks: 30. Summarize findings.
