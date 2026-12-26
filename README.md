@@ -1,5 +1,8 @@
 # Gradely AI
 
+[![CI](https://github.com/kulsoomkoonj/Assignments-Evaluator/actions/workflows/ci.yml/badge.svg)](https://github.com/kulsoomkoonj/Assignments-Evaluator/actions/workflows/ci.yml) ![License: MIT](https://img.shields.io/badge/License-MIT-1F2937?style=flat-square)
+
+
 Gradely AI extracts a grading rubric from an assignment brief, turns it into an editable checklist, and scores a student submission against that checklist. Each criterion is marked fulfilled, partially fulfilled, or missing, with marks, feedback, and supporting quotes from the work.
 
 **Live demo:** [https://assignments-evaluator.vercel.app](https://assignments-evaluator.vercel.app)
