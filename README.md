@@ -1,66 +1,102 @@
-# Gradely AI: Assignment Compliance & Grading Checker
+# Gradely AI
 
-An AI-powered tool that automatically extracts grading rubrics and guidelines from files, builds an interactive requirement checklist, and grades student assignments against it. It highlights missing elements, calculates grades, and provides detailed feedback.
+Gradely AI extracts a grading rubric from an assignment brief, turns it into an editable checklist, and scores a student submission against that checklist. Each criterion is marked fulfilled, partially fulfilled, or missing, with marks, feedback, and supporting quotes from the work.
+
+**Live demo:** [https://assignments-evaluator.vercel.app](https://assignments-evaluator.vercel.app)
 
 ## Features
 
-- **Document Ingestion**: Supports `.pdf`, `.docx`, `.pptx`, `.xlsx`, and `.txt` files for both requirement sheets and student submissions.
-- **Rubric Extraction**: Automatically identifies and pulls structured checklist items (weight, categories, description, requirements) using the Gemini API.
-- **Interactive Rubric Checklist**: Add, edit, or delete criteria before running evaluations.
-- **Granular Evaluation**: Checks student assignments item-by-item to mark them as *Fulfilled*, *Partially Fulfilled*, or *Missing*, complete with marks allocation and specific text quotes supporting the evaluation.
-- **Aesthetic Dashboard**: Custom glassmorphic dark interface with circular progress rings, responsive metrics, visual status boards, and full filter tabs.
-- **Printable Reports**: Integrated stylesheet support to print or export results as clean PDFs.
+- Ingests `.pdf`, `.docx`, `.pptx`, `.xlsx`, and `.txt` files for both rubrics and submissions
+- Extracts structured checklist items (title, description, category, max marks) with the Gemini API
+- Lets you add, edit, or remove criteria before grading
+- Grades each requirement and returns a score, letter grade, evidence quotes, and improvement notes
+- Prints or exports the evaluation as a PDF from the browser
 
----
+## Architecture
 
-## Installation & Setup
+```mermaid
+flowchart LR
+    User[Instructor] --> UI[Gradely AI web UI]
+    UI -->|Upload rubric or submission| API[FastAPI backend]
+    API --> Parsers[Document text extraction]
+    Parsers --> API
+    API -->|Structured prompt| Gemini[Gemini 2.5 Flash]
+    Gemini -->|JSON checklist or grades| API
+    API --> UI
+```
 
-Ensure you have **Python 3.10+** installed.
+The browser UI is served by FastAPI. Uploaded files are parsed locally, then the extracted text is sent to Gemini. Temporary files are deleted after each request. The Gemini API key can come from the UI or from the server environment.
 
-### 1. Clone or Extract the Workspace
-Open your terminal in the `Assignment cheacker` directory.
+## API
 
-### 2. Install Dependencies
-Install all required Python libraries via `pip`:
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/` | Serves the Gradely AI web interface |
+| `GET` | `/api/config` | Reports whether a server-side Gemini API key is configured |
+| `POST` | `/api/extract-requirements` | Uploads a rubric or brief and returns a JSON checklist |
+| `POST` | `/api/grade-assignment` | Uploads a submission plus checklist JSON and returns grades |
+
+`POST` endpoints accept an optional `x-api-key` header. If it is omitted, the server uses `GEMINI_API_KEY`. Uploads larger than the configured limit are rejected with HTTP 413.
+
+## Local setup
+
+Python 3.10 or later is required.
 
 ```bash
+git clone https://github.com/kulsoomkoonj/Assignments-Evaluator.git
+cd Assignments-Evaluator
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-*Note: The libraries installed are `fastapi`, `uvicorn`, `python-multipart` for the web server, and `pypdf`, `python-docx`, `python-pptx`, `openpyxl` for file text extraction.*
+On Windows, activate the virtual environment with `.venv\Scripts\activate`.
 
----
+### Environment
 
-## Running the Application
+Create a `.env` file in the project root, or export the same variables in your shell:
 
-To run the local server, execute the following command in your terminal:
+```bash
+GEMINI_API_KEY=your_gemini_api_key
+ALLOWED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000,https://assignments-evaluator.vercel.app
+MAX_UPLOAD_MB=10
+```
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | No, if the key is entered in the UI | unset | Server-side Gemini API key |
+| `ALLOWED_ORIGINS` | No | Local dev origins and the Vercel demo | Comma-separated CORS allowlist |
+| `MAX_UPLOAD_MB` | No | `10` | Maximum upload size in megabytes |
+
+You can also paste a Gemini API key in the header of the web UI. That key stays in browser `localStorage` and is sent to the backend only for the current request.
+
+### Run
 
 ```bash
 python main.py
 ```
 
-You should see output indicating the server is running:
-`INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)`
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
-### Open in Browser
-Visit the following URL in your web browser:
-👉 **[http://127.0.0.1:8000](http://127.0.0.1:8000)**
+A sample rubric is included at [`sample_rubric.txt`](sample_rubric.txt) for a first extraction run.
 
----
+## How to use
 
-## How to Use the Tool
+1. Enter a Gemini API key, or rely on `GEMINI_API_KEY` if it is already set on the server.
+2. Upload the assignment brief or rubric and select **Extract Assignment Requirements**.
+3. Review the checklist. Edit titles, descriptions, categories, or marks, then continue.
+4. Upload the student submission and select **Analyze & Grade Assignment**.
+5. Review the score, filter results by status, expand a criterion for evidence, and print the report if needed.
 
-1. **Enter Gemini API Key**: Paste your Gemini API Key in the top header. Your key is stored in your local browser storage (`localStorage`) and is sent directly to Google's Gemini server via the backend. It is never stored on a third-party server.
-2. **Step 1: Upload Requirements File**: Upload the assignment instruction file or rubric (e.g. `Assignment_Instructions.pdf`). Click **Extract Assignment Requirements**.
-3. **Step 2: Review and Edit Checklist**: Review the generated requirements. You can:
-   - Click the edit icon to adjust titles, descriptions, categories, or max marks.
-   - Click the delete icon to remove irrelevant criteria.
-   - Click **Add Item** to insert any requirement the AI might have missed.
-   - Once ready, click **Proceed to Assignment Upload**.
-4. **Step 3: Upload Student Assignment**: Upload the student's submission file (e.g. `Student_Submission.docx`). Click **Analyze & Grade Assignment**.
-5. **Step 4: View Dashboard**:
-   - See the overall score percentage, letter grade, and compliance statistics.
-   - Read the overall constructive critique.
-   - Use the **Filter Tabs** to narrow down requirements by their status (e.g., look only at *Missing* components).
-   - Click on any checklist card to expand it and review detailed feedback and the exact evidence quote from the student's submission.
-   - Click **Print & Export PDF Report** to print or save the detailed evaluation.
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Tests mock Gemini so they run offline.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

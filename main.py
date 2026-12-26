@@ -1,8 +1,7 @@
 import os
-import shutil
 import tempfile
 import json
-from typing import List, Optional
+from typing import Optional
 import httpx
 from fastapi import FastAPI, UploadFile, File, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,15 +14,103 @@ import docx
 from pptx import Presentation
 import openpyxl
 
+DEFAULT_ALLOWED_ORIGINS = [
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "https://assignments-evaluator.vercel.app",
+]
+DEFAULT_MAX_UPLOAD_MB = 10
+UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+
+def get_allowed_origins() -> list[str]:
+    """Return CORS origins from ALLOWED_ORIGINS, falling back to safe defaults.
+
+    A wildcard origin is rejected because it cannot be combined with credentialed
+    requests and would otherwise expose the API to any site.
+    """
+    configured = os.environ.get("ALLOWED_ORIGINS", "").strip()
+    if not configured:
+        return list(DEFAULT_ALLOWED_ORIGINS)
+
+    origins: list[str] = []
+    for origin in configured.split(","):
+        cleaned = origin.strip().rstrip("/")
+        if not cleaned or cleaned == "*":
+            continue
+        origins.append(cleaned)
+
+    return origins or list(DEFAULT_ALLOWED_ORIGINS)
+
+
+def get_max_upload_bytes() -> int:
+    raw_mb = os.environ.get("MAX_UPLOAD_MB", str(DEFAULT_MAX_UPLOAD_MB)).strip()
+    try:
+        max_mb = float(raw_mb)
+    except ValueError:
+        max_mb = float(DEFAULT_MAX_UPLOAD_MB)
+    if max_mb <= 0:
+        max_mb = float(DEFAULT_MAX_UPLOAD_MB)
+    return int(max_mb * 1024 * 1024)
+
+
+def parse_model_json(response_text: str, error_detail: str) -> dict:
+    """Parse Gemini JSON, including responses wrapped in markdown fences."""
+    try:
+        parsed = json.loads(response_text)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+
+    clean_text = response_text.replace("```json", "").replace("```", "").strip()
+    try:
+        parsed = json.loads(clean_text)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+
+    raise HTTPException(status_code=500, detail=error_detail)
+
+
+async def save_limited_upload(file: UploadFile) -> str:
+    """Persist an upload to a temp file, rejecting payloads over the size limit."""
+    max_bytes = get_max_upload_bytes()
+    filename = file.filename or "upload"
+    suffix = os.path.splitext(filename)[1]
+
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_SIZE)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            limit_mb = max_bytes / (1024 * 1024)
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded file exceeds the {limit_mb:.0f} MB size limit.",
+            )
+        chunks.append(chunk)
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
+        for chunk in chunks:
+            temp_file.write(chunk)
+        return temp_file.name
+
+
 app = FastAPI(title="AI Assignment Checker & Compliance Evaluator")
 
-# Enable CORS for development
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=get_allowed_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "x-api-key", "Authorization"],
 )
 
 def extract_text_from_pdf(file_path: str) -> str:
@@ -187,13 +274,11 @@ async def api_extract_requirements(
     api_key = x_api_key or get_default_api_key()
     if not api_key:
         raise HTTPException(status_code=400, detail="Gemini API Key is missing. Please configure it in .env or enter it in the UI.")
-        
-    with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(file.filename)[1]) as temp_file:
-        shutil.copyfileobj(file.file, temp_file)
-        temp_path = temp_file.name
-        
+
+    temp_path = await save_limited_upload(file)
+
     try:
-        extracted_text = extract_text(temp_path, file.filename)
+        extracted_text = extract_text(temp_path, file.filename or "")
         if not extracted_text.strip():
             raise HTTPException(status_code=400, detail="The uploaded file appears to be empty or contains no readable text.")
             
@@ -227,20 +312,11 @@ Extracted Guideline Text:
 ---
 """
         response_text = await query_gemini_api(prompt, api_key)
-        
-        # Parse output to ensure valid JSON
-        try:
-            checklist_data = json.loads(response_text)
-            return checklist_data
-        except json.JSONDecodeError:
-            # Fallback cleanup of potential markdown backticks
-            clean_text = response_text.replace("```json", "").replace("```", "").strip()
-            try:
-                checklist_data = json.loads(clean_text)
-                return checklist_data
-            except Exception:
-                raise HTTPException(status_code=500, detail="Failed to parse checklist response from Gemini API. The AI output was not valid JSON.")
-                
+        return parse_model_json(
+            response_text,
+            "Failed to parse checklist response from Gemini API. The AI output was not valid JSON.",
+        )
+
     finally:
         os.unlink(temp_path)
 
@@ -259,12 +335,10 @@ async def api_grade_assignment(
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid requirements JSON format.")
         
-    with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(file.filename)[1]) as temp_file:
-        shutil.copyfileobj(file.file, temp_file)
-        temp_path = temp_file.name
-        
+    temp_path = await save_limited_upload(file)
+
     try:
-        assignment_text = extract_text(temp_path, file.filename)
+        assignment_text = extract_text(temp_path, file.filename or "")
         if not assignment_text.strip():
             raise HTTPException(status_code=400, detail="The student assignment file appears to be empty or contains no readable text.")
             
@@ -321,18 +395,11 @@ Student's Assignment Submission:
 ---
 """
         response_text = await query_gemini_api(prompt, api_key)
-        
-        try:
-            grading_data = json.loads(response_text)
-            return grading_data
-        except json.JSONDecodeError:
-            clean_text = response_text.replace("```json", "").replace("```", "").strip()
-            try:
-                grading_data = json.loads(clean_text)
-                return grading_data
-            except Exception:
-                raise HTTPException(status_code=500, detail="Failed to parse grading response from Gemini API. The AI output was not valid JSON.")
-                
+        return parse_model_json(
+            response_text,
+            "Failed to parse grading response from Gemini API. The AI output was not valid JSON.",
+        )
+
     finally:
         os.unlink(temp_path)
 
