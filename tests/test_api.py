@@ -13,16 +13,36 @@ def test_index_serves_frontend(client):
 def test_config_reports_missing_api_key(client):
     response = client.get("/api/config")
     assert response.status_code == 200
-    assert response.json() == {"has_api_key": False}
+    payload = response.json()
+    assert payload["has_api_key"] is False
+    assert payload["server_key_fallback_enabled"] is False
+    assert payload["requires_client_key"] is True
 
 
-def test_config_reports_configured_api_key(client, monkeypatch):
+def test_config_hides_server_key_when_fallback_disabled(client, monkeypatch):
     import main
 
     monkeypatch.setattr(main, "get_default_api_key", lambda: "server-key")
+    monkeypatch.delenv("ALLOW_SERVER_API_KEY", raising=False)
     response = client.get("/api/config")
     assert response.status_code == 200
-    assert response.json() == {"has_api_key": True}
+    payload = response.json()
+    assert payload["has_api_key"] is False
+    assert payload["server_key_fallback_enabled"] is False
+    assert payload["requires_client_key"] is True
+
+
+def test_config_reports_configured_api_key_when_fallback_enabled(client, monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "get_default_api_key", lambda: "server-key")
+    monkeypatch.setenv("ALLOW_SERVER_API_KEY", "true")
+    response = client.get("/api/config")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["has_api_key"] is True
+    assert payload["server_key_fallback_enabled"] is True
+    assert payload["requires_client_key"] is False
 
 
 def test_cors_allows_vercel_origin(client):
@@ -51,8 +71,8 @@ def test_extract_requirements_requires_api_key(client, sample_rubric_text):
         "/api/extract-requirements",
         files={"file": ("sample_rubric.txt", sample_rubric_text, "text/plain")},
     )
-    assert response.status_code == 400
-    assert "Gemini API Key is missing" in response.json()["detail"]
+    assert response.status_code == 401
+    assert "Gemini API key is required" in response.json()["detail"]
 
 
 def test_extract_requirements_success(client, mock_gemini, sample_rubric_text):
@@ -124,8 +144,8 @@ def test_grade_assignment_requires_api_key(client):
             "requirements": (None, json.dumps(SAMPLE_CHECKLIST["checklist"])),
         },
     )
-    assert response.status_code == 400
-    assert "Gemini API Key is missing" in response.json()["detail"]
+    assert response.status_code == 401
+    assert "Gemini API key is required" in response.json()["detail"]
 
 
 def test_grade_assignment_rejects_invalid_requirements_json(client, mock_gemini):

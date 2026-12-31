@@ -12,6 +12,12 @@ const state = {
 const elements = {
     apiKeyInput: document.getElementById('api-key-input'),
     toggleApiKeyBtn: document.getElementById('toggle-api-key-btn'),
+    apiKeyHint: document.getElementById('api-key-hint'),
+    apiKeyWrapper: document.querySelector('.api-key-input-wrapper'),
+    statusBanner: document.getElementById('status-banner'),
+    statusBannerTitle: document.getElementById('status-banner-title'),
+    statusBannerMessage: document.getElementById('status-banner-message'),
+    statusBannerClose: document.getElementById('status-banner-close'),
     
     // Stages
     stageUploadReq: document.getElementById('stage-upload-requirements'),
@@ -89,21 +95,28 @@ const elements = {
 document.addEventListener('DOMContentLoaded', async () => {
     // Load Saved API Key
     const savedKey = localStorage.getItem('gemini_api_key');
-    if (savedKey) {
+    if (savedKey && savedKey !== 'configured_on_server') {
         state.apiKey = savedKey;
         elements.apiKeyInput.value = savedKey;
+    } else if (savedKey === 'configured_on_server') {
+        localStorage.removeItem('gemini_api_key');
     }
     
-    // Check if server already has a key configured
+    // Check whether a limited shared server key is available
     try {
         const response = await fetch('/api/config');
         if (response.ok) {
             const data = await response.json();
             if (data.has_api_key) {
-                elements.apiKeyInput.placeholder = "API Key configured in environment/server";
+                elements.apiKeyInput.placeholder = "Optional: paste a key, or use the limited demo";
+                if (elements.apiKeyHint) {
+                    elements.apiKeyHint.textContent = "A limited shared demo key is enabled. Paste your own key for uninterrupted use.";
+                }
                 if (!state.apiKey) {
                     state.apiKey = "configured_on_server";
                 }
+            } else if (elements.apiKeyHint) {
+                elements.apiKeyHint.textContent = "Paste your own Gemini API key. This public app does not spend a shared server key by default.";
             }
         }
     } catch (e) {
@@ -126,7 +139,15 @@ function setupEventListeners() {
     elements.apiKeyInput.addEventListener('input', (e) => {
         state.apiKey = e.target.value.trim();
         localStorage.setItem('gemini_api_key', state.apiKey);
+        if (elements.apiKeyWrapper) {
+            elements.apiKeyWrapper.classList.remove('needs-key');
+        }
+        hideStatusBanner();
     });
+
+    if (elements.statusBannerClose) {
+        elements.statusBannerClose.addEventListener('click', hideStatusBanner);
+    }
 
     // --- STAGE 1: REQUIREMENTS UPLOAD ---
     setupDragAndDrop(elements.reqDropZone, elements.reqFileInput, (file) => {
@@ -276,16 +297,99 @@ function hideLoader() {
     elements.loaderOverlay.style.display = 'none';
 }
 
+function hideStatusBanner() {
+    if (!elements.statusBanner) return;
+    elements.statusBanner.hidden = true;
+    elements.statusBanner.className = 'status-banner';
+}
+
+function showStatusBanner(title, message, tone = 'error') {
+    if (!elements.statusBanner) {
+        alert(`${title}: ${message}`);
+        return;
+    }
+    elements.statusBanner.hidden = false;
+    elements.statusBanner.className = `status-banner ${tone}`;
+    elements.statusBannerTitle.textContent = title;
+    elements.statusBannerMessage.textContent = message;
+}
+
+function formatApiDetail(detail, fallback) {
+    if (!detail) return fallback;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+        return detail.map((item) => item.msg || item.detail || JSON.stringify(item)).join(' ');
+    }
+    if (typeof detail === 'object' && detail.message) return detail.message;
+    return fallback;
+}
+
+async function readApiError(response, fallback) {
+    let detail = fallback;
+    try {
+        const payload = await response.json();
+        detail = formatApiDetail(payload.detail, fallback);
+    } catch (e) {
+        detail = fallback;
+    }
+
+    if (response.status === 401) {
+        return {
+            title: 'API key required',
+            message: detail || 'Paste your own Gemini API key in the header to continue.',
+            tone: 'warning',
+            needsKey: true
+        };
+    }
+    if (response.status === 403) {
+        return {
+            title: 'Shared server key disabled',
+            message: detail || 'This demo does not use a shared server key. Paste your own Gemini API key to continue.',
+            tone: 'warning',
+            needsKey: true
+        };
+    }
+    if (response.status === 429) {
+        const retryAfter = response.headers.get('Retry-After');
+        const waitHint = retryAfter ? ` Try again in about ${retryAfter} seconds.` : '';
+        return {
+            title: 'Usage limit reached',
+            message: `${detail || 'Too many requests. Please wait and try again.'}${waitHint}`,
+            tone: 'warning',
+            needsKey: false
+        };
+    }
+    if (response.status === 413) {
+        return {
+            title: 'File too large',
+            message: detail || 'The uploaded file exceeds the size limit.',
+            tone: 'error',
+            needsKey: false
+        };
+    }
+    return {
+        title: 'Request failed',
+        message: detail,
+        tone: 'error',
+        needsKey: false
+    };
+}
+
+function presentApiError(errorInfo) {
+    showStatusBanner(errorInfo.title, errorInfo.message, errorInfo.tone);
+    if (errorInfo.needsKey && elements.apiKeyWrapper) {
+        elements.apiKeyWrapper.classList.add('needs-key');
+        elements.apiKeyInput.focus();
+    }
+}
+
 // --- API ACTIONS ---
 
 // Extract requirements
 async function extractRequirements() {
-    if (!state.apiKey) {
-        alert("Please enter a valid Gemini API Key in the header input first.");
-        return;
-    }
     if (!state.reqFile) return;
 
+    hideStatusBanner();
     showLoader("Analyzing Guidelines", "Uploading file to server...", 15);
     
     const formData = new FormData();
@@ -306,8 +410,9 @@ async function extractRequirements() {
         });
         
         if (!response.ok) {
-            const err = await response.json();
-            throw new Error(err.detail || "Server error while processing guidelines.");
+            hideLoader();
+            presentApiError(await readApiError(response, "Server error while processing guidelines."));
+            return;
         }
         
         updateLoader("Constructing interactive requirement checklist...", 80);
@@ -322,18 +427,15 @@ async function extractRequirements() {
     } catch (error) {
         hideLoader();
         console.error(error);
-        alert(`Extraction Failed: ${error.message}`);
+        showStatusBanner('Extraction failed', error.message || 'The guidelines could not be processed.', 'error');
     }
 }
 
 // Grade Assignment
 async function gradeAssignment() {
-    if (!state.apiKey) {
-        alert("Please enter a valid Gemini API Key in the header input first.");
-        return;
-    }
     if (!state.assignmentFile) return;
 
+    hideStatusBanner();
     showLoader("Evaluating Assignment", "Uploading assignment file...", 15);
     
     const formData = new FormData();
@@ -355,8 +457,9 @@ async function gradeAssignment() {
         });
         
         if (!response.ok) {
-            const err = await response.json();
-            throw new Error(err.detail || "Server error during evaluation.");
+            hideLoader();
+            presentApiError(await readApiError(response, "Server error during evaluation."));
+            return;
         }
         
         updateLoader("Assessing checklist compliance and scoring content...", 80);
@@ -371,7 +474,7 @@ async function gradeAssignment() {
     } catch (error) {
         hideLoader();
         console.error(error);
-        alert(`Evaluation Failed: ${error.message}`);
+        showStatusBanner('Evaluation failed', error.message || 'The assignment could not be graded.', 'error');
     }
 }
 
