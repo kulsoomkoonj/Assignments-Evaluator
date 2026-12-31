@@ -1,9 +1,12 @@
 import os
 import tempfile
 import json
+import threading
+import time
+from datetime import datetime, timezone
 from typing import Optional
 import httpx
-from fastapi import FastAPI, UploadFile, File, Header, HTTPException
+from fastapi import FastAPI, UploadFile, File, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -23,6 +26,23 @@ DEFAULT_ALLOWED_ORIGINS = [
 ]
 DEFAULT_MAX_UPLOAD_MB = 10
 UPLOAD_CHUNK_SIZE = 1024 * 1024
+ALLOWED_UPLOAD_EXTENSIONS = {
+    ".pdf",
+    ".docx",
+    ".doc",
+    ".pptx",
+    ".ppt",
+    ".xlsx",
+    ".xls",
+    ".txt",
+    ".md",
+}
+
+# Shared server-key demo limits. These apply only when ALLOW_SERVER_API_KEY is on
+# and the caller did not send their own Gemini key.
+DEFAULT_SERVER_KEY_RATE_LIMIT_PER_MINUTE = 5
+DEFAULT_SERVER_KEY_DAILY_QUOTA_PER_CLIENT = 10
+DEFAULT_SERVER_KEY_GLOBAL_DAILY_CAP = 50
 
 
 def get_allowed_origins() -> list[str]:
@@ -54,6 +74,197 @@ def get_max_upload_bytes() -> int:
     if max_mb <= 0:
         max_mb = float(DEFAULT_MAX_UPLOAD_MB)
     return int(max_mb * 1024 * 1024)
+
+
+def env_flag_enabled(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    return str(raw).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_server_key_fallback_enabled() -> bool:
+    """Server-key fallback is opt-in so a public demo cannot spend the owner key by default."""
+    return env_flag_enabled("ALLOW_SERVER_API_KEY", default=False)
+
+
+def get_positive_int_env(name: str, default: int) -> int:
+    raw = os.environ.get(name, str(default)).strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def get_server_key_rate_limit_per_minute() -> int:
+    return get_positive_int_env(
+        "SERVER_KEY_RATE_LIMIT_PER_MINUTE",
+        DEFAULT_SERVER_KEY_RATE_LIMIT_PER_MINUTE,
+    )
+
+
+def get_server_key_daily_quota_per_client() -> int:
+    return get_positive_int_env(
+        "SERVER_KEY_DAILY_QUOTA_PER_CLIENT",
+        DEFAULT_SERVER_KEY_DAILY_QUOTA_PER_CLIENT,
+    )
+
+
+def get_server_key_global_daily_cap() -> int:
+    return get_positive_int_env(
+        "SERVER_KEY_GLOBAL_DAILY_CAP",
+        DEFAULT_SERVER_KEY_GLOBAL_DAILY_CAP,
+    )
+
+
+def normalize_api_key(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
+def get_client_id(request: Request) -> str:
+    """Identify an anonymous caller by IP. Prefer proxy headers used by Vercel."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        candidate = forwarded.split(",")[0].strip()
+        if candidate:
+            return candidate
+
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
+
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def validate_upload_type(filename: Optional[str]) -> str:
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
+        allowed = ", ".join(sorted(ALLOWED_UPLOAD_EXTENSIONS))
+        shown = ext or "unknown"
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file format '{shown}'. Please upload one of: {allowed}.",
+        )
+    return ext
+
+
+class ServerKeyGuard:
+    """In-memory rate limit and daily quotas for anonymous server-key usage."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._minute_hits: dict[str, list[float]] = {}
+        self._client_daily: dict[str, tuple[str, int]] = {}
+        self._global_day = ""
+        self._global_count = 0
+
+    def reset(self) -> None:
+        with self._lock:
+            self._minute_hits.clear()
+            self._client_daily.clear()
+            self._global_day = ""
+            self._global_count = 0
+
+    def consume(self, client_id: str) -> None:
+        now = time.time()
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        rate_limit = get_server_key_rate_limit_per_minute()
+        daily_quota = get_server_key_daily_quota_per_client()
+        global_cap = get_server_key_global_daily_cap()
+
+        with self._lock:
+            if self._global_day != today:
+                self._global_day = today
+                self._global_count = 0
+                self._client_daily.clear()
+                self._minute_hits.clear()
+
+            if self._global_count >= global_cap:
+                raise HTTPException(
+                    status_code=429,
+                    detail=(
+                        "The shared demo has reached its daily request cap. "
+                        "Paste your own Gemini API key to continue."
+                    ),
+                    headers={"Retry-After": "3600"},
+                )
+
+            day, count = self._client_daily.get(client_id, (today, 0))
+            if day != today:
+                count = 0
+            if count >= daily_quota:
+                raise HTTPException(
+                    status_code=429,
+                    detail=(
+                        "Daily usage quota for the shared server key has been reached. "
+                        "Paste your own Gemini API key to continue."
+                    ),
+                    headers={"Retry-After": "3600"},
+                )
+
+            window_start = now - 60
+            hits = [stamp for stamp in self._minute_hits.get(client_id, []) if stamp > window_start]
+            if len(hits) >= rate_limit:
+                retry_after = max(1, int(60 - (now - hits[0])) + 1)
+                raise HTTPException(
+                    status_code=429,
+                    detail=(
+                        "Too many requests using the shared server key. "
+                        "Please wait a minute, or paste your own Gemini API key."
+                    ),
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+            hits.append(now)
+            self._minute_hits[client_id] = hits
+            self._client_daily[client_id] = (today, count + 1)
+            self._global_count += 1
+
+
+server_key_guard = ServerKeyGuard()
+
+
+def resolve_request_api_key(request: Request, x_api_key: Optional[str]) -> str:
+    """Use a caller-supplied key when present; otherwise apply the opt-in server fallback."""
+    client_key = normalize_api_key(x_api_key)
+    if client_key:
+        return client_key
+
+    server_key = get_default_api_key()
+    if not is_server_key_fallback_enabled():
+        if server_key:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "Shared server API key usage is disabled. "
+                    "Paste your own Gemini API key in the header to continue."
+                ),
+            )
+        raise HTTPException(
+            status_code=401,
+            detail=(
+                "Gemini API key is required. "
+                "Paste your own Gemini API key in the header to continue."
+            ),
+        )
+
+    if not server_key:
+        raise HTTPException(
+            status_code=401,
+            detail=(
+                "Gemini API key is missing. "
+                "Paste your own Gemini API key in the header to continue."
+            ),
+        )
+
+    server_key_guard.consume(get_client_id(request))
+    return server_key
 
 
 def parse_model_json(response_text: str, error_detail: str) -> dict:
@@ -268,12 +479,12 @@ async def query_gemini_api(prompt: str, api_key: str) -> str:
 
 @app.post("/api/extract-requirements")
 async def api_extract_requirements(
+    request: Request,
     file: UploadFile = File(...),
     x_api_key: Optional[str] = Header(None, alias="x-api-key")
 ):
-    api_key = x_api_key or get_default_api_key()
-    if not api_key:
-        raise HTTPException(status_code=400, detail="Gemini API Key is missing. Please configure it in .env or enter it in the UI.")
+    api_key = resolve_request_api_key(request, x_api_key)
+    validate_upload_type(file.filename)
 
     temp_path = await save_limited_upload(file)
 
@@ -322,19 +533,19 @@ Extracted Guideline Text:
 
 @app.post("/api/grade-assignment")
 async def api_grade_assignment(
+    request: Request,
     file: UploadFile = File(...),
     requirements: str = File(...), # JSON stringified list of requirements
     x_api_key: Optional[str] = Header(None, alias="x-api-key")
 ):
-    api_key = x_api_key or get_default_api_key()
-    if not api_key:
-        raise HTTPException(status_code=400, detail="Gemini API Key is missing. Please configure it in .env or enter it in the UI.")
-        
+    api_key = resolve_request_api_key(request, x_api_key)
+    validate_upload_type(file.filename)
+
     try:
         req_list = json.loads(requirements)
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid requirements JSON format.")
-        
+
     temp_path = await save_limited_upload(file)
 
     try:
@@ -410,7 +621,13 @@ async def read_index():
 
 @app.get("/api/config")
 async def api_config():
-    return {"has_api_key": get_default_api_key() is not None}
+    fallback_enabled = is_server_key_fallback_enabled()
+    fallback_available = fallback_enabled and get_default_api_key() is not None
+    return {
+        "has_api_key": fallback_available,
+        "server_key_fallback_enabled": fallback_enabled,
+        "requires_client_key": not fallback_available,
+    }
 
 # Mount directory static/ for style.css, app.js
 app.mount("/static", StaticFiles(directory="static"), name="static")

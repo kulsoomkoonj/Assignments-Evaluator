@@ -143,3 +143,25 @@ def test_get_default_api_key_missing(monkeypatch, tmp_path):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(main, "__file__", str(tmp_path / "main.py"))
     assert main.get_default_api_key() is None
+
+
+def test_server_key_fallback_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("ALLOW_SERVER_API_KEY", raising=False)
+    assert main.is_server_key_fallback_enabled() is False
+
+
+def test_server_key_fallback_enabled_from_env(monkeypatch):
+    monkeypatch.setenv("ALLOW_SERVER_API_KEY", "true")
+    assert main.is_server_key_fallback_enabled() is True
+
+
+def test_validate_upload_type_accepts_documents():
+    assert main.validate_upload_type("rubric.PDF") == ".pdf"
+    assert main.validate_upload_type("notes.md") == ".md"
+
+
+def test_validate_upload_type_rejects_images():
+    with pytest.raises(HTTPException) as exc:
+        main.validate_upload_type("photo.png")
+    assert exc.value.status_code == 400
+    assert "Unsupported file format" in exc.value.detail

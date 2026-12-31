@@ -79,7 +79,9 @@ def sample_rubric_text() -> str:
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("ALLOW_SERVER_API_KEY", raising=False)
     monkeypatch.setattr(main, "get_default_api_key", lambda: None)
+    main.server_key_guard.reset()
     return TestClient(main.app)
 
 

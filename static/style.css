@@ -210,6 +210,78 @@ body {
 #toggle-api-key-btn:hover {
     color: var(--text-primary);
 }
+.api-key-hint {
+    max-width: 280px;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: var(--text-secondary);
+}
+@media (max-width: 768px) {
+    .api-key-container,
+    .api-key-input-wrapper,
+    .api-key-hint {
+        width: 100%;
+        max-width: none;
+    }
+    .status-banner {
+        align-items: flex-start;
+    }
+}
+.api-key-input-wrapper.needs-key input {
+    border-color: var(--warning-light);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
+}
+
+.status-banner {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.15rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    background: rgba(15, 23, 42, 0.72);
+    animation: slideDown 0.25s ease;
+}
+.status-banner[hidden] {
+    display: none !important;
+}
+.status-banner-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+.status-banner-copy strong {
+    font-size: 0.95rem;
+}
+.status-banner-copy p {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+.status-banner-close {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 1rem;
+    padding: 0.15rem;
+}
+.status-banner-close:hover {
+    color: var(--text-primary);
+}
+.status-banner.error {
+    border-color: rgba(244, 63, 94, 0.35);
+    background: var(--danger-bg);
+}
+.status-banner.warning {
+    border-color: rgba(245, 158, 11, 0.35);
+    background: var(--warning-bg);
+}
+.status-banner.info {
+    border-color: rgba(99, 102, 241, 0.35);
+    background: rgba(99, 102, 241, 0.12);
+}
 
 /* Sections/Stages layout */
 .main-content {
@@ -1098,7 +1170,7 @@ h2 {
         background: #ffffff;
         color: #000000;
     }
-    .bg-glow, .app-header, .api-key-container, .dashboard-actions, .filter-tabs, .chevron-icon, .modal-overlay, .loader-overlay {
+    .bg-glow, .app-header, .api-key-container, .status-banner, .dashboard-actions, .filter-tabs, .chevron-icon, .modal-overlay, .loader-overlay {
         display: none !important;
     }
     .app-container {

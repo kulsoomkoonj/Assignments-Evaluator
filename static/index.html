@@ -44,9 +44,20 @@
                             <i class="fa-solid fa-eye"></i>
                         </button>
                     </div>
+                    <p class="api-key-hint" id="api-key-hint">Bring your own Gemini API key. Shared server-key usage is off unless the operator enables a limited demo.</p>
                 </div>
             </div>
         </header>
+
+        <div id="status-banner" class="status-banner" role="alert" hidden>
+            <div class="status-banner-copy">
+                <strong id="status-banner-title">Request failed</strong>
+                <p id="status-banner-message"></p>
+            </div>
+            <button type="button" class="status-banner-close" id="status-banner-close" aria-label="Dismiss message">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
 
         <!-- MAIN CONTAINER -->
         <main class="main-content">
