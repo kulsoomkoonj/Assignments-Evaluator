@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Assignment Checker & Compliance Evaluator</title>
+    <title>Gradely AI</title>
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,13 +56,13 @@
                     <i class="fa-solid fa-file-invoice"></i>
                 </div>
                 <h2>Step 1: Upload Requirements Document</h2>
-                <p class="section-desc">Upload your syllabus, rubric, or assignment guidelines file (.pdf, .docx, .xlsx, .pptx). Gradely AI will analyze and extract the checklist items.</p>
+                <p class="section-desc">Upload your syllabus, rubric, or assignment guidelines file (.pdf, .docx, .xlsx, .pptx, .txt). Gradely AI will analyze and extract the checklist items.</p>
                 
                 <div class="drop-zone" id="req-drop-zone">
                     <i class="fa-solid fa-cloud-arrow-up upload-icon"></i>
                     <p class="drop-zone-text">Drag & drop your file here or <span class="browse-link">browse files</span></p>
-                    <p class="drop-zone-formats">Supports PDF, Word, PowerPoint, Excel, TXT · Max 10 MB</p>
-                    <input type="file" id="req-file-input" accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.txt,.md" style="display: none;">
+                    <p class="drop-zone-formats">Supports PDF, DOCX, PPTX, XLSX, TXT · Max 10 MB</p>
+                    <input type="file" id="req-file-input" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md" style="display: none;">
                 </div>
 
                 <div class="file-details-card" id="req-file-details" style="display: none;">
@@ -134,13 +134,13 @@
                     <i class="fa-solid fa-file-circle-check"></i>
                 </div>
                 <h2>Step 3: Upload Student Assignment</h2>
-                <p class="section-desc">Now, upload the completed assignment file (.pdf, .docx, .xlsx, .pptx) to grade it against the requirements checklist.</p>
+                <p class="section-desc">Now, upload the completed assignment file (.pdf, .docx, .xlsx, .pptx, .txt) to grade it against the requirements checklist.</p>
                 
                 <div class="drop-zone" id="assignment-drop-zone">
                     <i class="fa-solid fa-cloud-arrow-up upload-icon"></i>
                     <p class="drop-zone-text">Drag & drop assignment file here or <span class="browse-link">browse files</span></p>
-                    <p class="drop-zone-formats">Supports PDF, Word, PowerPoint, Excel, TXT · Max 10 MB</p>
-                    <input type="file" id="assignment-file-input" accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.txt,.md" style="display: none;">
+                    <p class="drop-zone-formats">Supports PDF, DOCX, PPTX, XLSX, TXT · Max 10 MB</p>
+                    <input type="file" id="assignment-file-input" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md" style="display: none;">
                 </div>
 
                 <div class="file-details-card" id="assignment-file-details" style="display: none;">
