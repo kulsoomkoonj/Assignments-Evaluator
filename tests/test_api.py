@@ -7,7 +7,7 @@ from tests.conftest import SAMPLE_CHECKLIST, SAMPLE_GRADING
 def test_index_serves_frontend(client):
     response = client.get("/")
     assert response.status_code == 200
-    assert "Gradely AI" in response.text
+    assert "<title>Gradely AI</title>" in response.text
 
 
 def test_config_reports_missing_api_key(client):
